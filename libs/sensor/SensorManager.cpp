@@ -175,23 +175,19 @@ SensorManager::~SensorManager() {
 }
 
 status_t SensorManager::waitForSensorService(sp<ISensorServer> *server) {
-    // try for 300 seconds (60*5(getService() tries for 5 seconds)) before giving up ...
     sp<ISensorServer> s;
     const String16 name("sensorservice");
-    for (int i = 0; i < 60; i++) {
-        status_t err = getService(name, &s);
-        switch (err) {
-            case NAME_NOT_FOUND:
-                sleep(1);
-                continue;
-            case NO_ERROR:
-                if (server != nullptr) {
-                    *server = s;
-                }
-                return NO_ERROR;
-            default:
-                return err;
+    sp<IServiceManager> sm = defaultServiceManager();
+    for (int i = 0; i < 5; i++) {
+        sp<IBinder> binder = sm->checkService(name);
+        if (binder != nullptr) {
+            s = interface_cast<ISensorServer>(binder);
+            if (server != nullptr) {
+                *server = s;
+            }
+            return NO_ERROR;
         }
+        usleep(200 * 1000); // 200ms
     }
     return TIMED_OUT;
 }
@@ -210,7 +206,7 @@ void SensorManager::sensorManagerDied() {
 status_t SensorManager::assertStateLocked() {
     if (mSensorServer == nullptr) {
         waitForSensorService(&mSensorServer);
-        LOG_ALWAYS_FATAL_IF(mSensorServer == nullptr, "getService(SensorService) NULL");
+        if (mSensorServer == nullptr) { ALOGW("rainx: sensorservice not ready, returning NO_INIT to avoid pre_watchdog"); return NO_INIT; }
 
         class DeathObserver : public IBinder::DeathRecipient {
             SensorManager& mSensorManager;
